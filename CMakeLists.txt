@@ -3587,6 +3587,14 @@ if(TARGET vgpucublas)
       TIMEOUT 300)
   endforeach()
 
+  # A sanitizer build runs the cuDNN-frontend FP8 attention test's nvcc compile and its shim calls on instrumented code with a
+  # whole shard's tests beside it. It took 21.8 s in a ThreadSanitizer run on main (49156489523) and hit the 300 s default in
+  # the ThreadSanitizer job of run 49117337130 (how long it needed is not known: ctest killed it at 300.1 s), so the
+  # sanitizer builds get three times the default. A plain build keeps 300 s.
+  if(CMAKE_CXX_FLAGS MATCHES "fsanitize" AND TEST e2e_dnn_fp8_attention_frontend)
+    set_tests_properties(e2e_dnn_fp8_attention_frontend PROPERTIES TIMEOUT 900)
+  endif()
+
   # The same NVRTC program on the shim's nvcc path (no toolkit libnvrtc): NVRTC's include search, no host
   # headers, so programs with their own <cstdint> (ThrustRTC) or int64_t (the jiterator) compile (#619).
   add_test(NAME e2e_nvrtc_paths_nvcc
@@ -5682,6 +5690,21 @@ get_property(_vgpu_all_tests DIRECTORY PROPERTY TESTS)
 if(_vgpu_all_tests)
   set_tests_properties(${_vgpu_all_tests} PROPERTIES SKIP_REGULAR_EXPRESSION "(^|\n)SKIP:")
 endif()
+
+# The label sass_path: tests whose subject is the SASS path itself. Each requires that a kernel ran as SASS (or
+# compares SASS with PTX, or a SASS-only cubin's behaviour with the card's), so under VGPU_SASS=0 it fails by design:
+# "its SASS did not run". The PTX leg of .github/workflows/sass-ptx.yml (the suite again with VGPU_SASS=0) leaves
+# them out with `ctest -LE sass_path`; every other job runs them. The list is the 32 such failures of that leg on
+# 2026-12-12 (docs/ci-review.md); a new test of the same kind goes here.
+set(_vgpu_sass_path_tests
+  e2e_launch_refusals e2e_sanitizer_kernels e2e_warpsync_bsync_standoff e2e_host_atomics e2e_lockstep_blocks
+  e2e_ptx_half_forms e2e_multiarch_modules e2e_dpx_intrinsics e2e_minmax_forms e2e_minmax3_half e2e_differential_diff
+  e2e_device_runtime e2e_card_edges_module_arch e2e_device_heap e2e_device_graph_launch)
+foreach(_t IN LISTS _vgpu_all_tests)
+  if(_t MATCHES "^e2e_sass_(archs|path|fastpath|tier|jit)" OR _t IN_LIST _vgpu_sass_path_tests)
+    set_property(TEST ${_t} APPEND PROPERTY LABELS sass_path)
+  endif()
+endforeach()
 
 # Unit tests link the archive's machine code, not LTO (see the comment on the
 # vgpu library). Only the tests: the shims and the vgpu tool keep LTO.
