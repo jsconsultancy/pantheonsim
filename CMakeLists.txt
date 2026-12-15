@@ -1518,6 +1518,8 @@ vgpu_unit_test(test_blackwell)
 vgpu_unit_test(test_rubin)
 # The interpreter's fast paths, bit for bit against its general path.
 vgpu_unit_test(test_fastpath)
+# cvt among f16, bf16, tf32 and the narrow floats, held to the formats' definitions (spec-checked, not card-verified: docs/accuracy-coverage.md).
+vgpu_unit_test(test_cvt_spec)
 # Loads and stores of a run of lanes (load_run / store_run, consecutive shared words), bit for bit against the lane loop.
 vgpu_unit_test(test_ptx_mem_runs)
 # The batches of a diverged warp's instructions (one path at a time, while it is the one select_path would pick), against one at a time.
@@ -1743,6 +1745,10 @@ target_compile_definitions(test_tc_forms PRIVATE VGPU_SOURCE_DIR="${CMAKE_SOURCE
 # cuBLAS's split-K table, the slices' sums and the epilogue forms (nvidia/src/cublas_splitk.hpp, gemm_tensor_sum.hpp), and which profile carries which table.
 vgpu_unit_test(test_cublas_splitk)
 target_include_directories(test_cublas_splitk PRIVATE nvidia/src)
+# The L4 and L40S split-K tables product by product against the 5,604-product surveys of the two cards, the profiles that name them, and tex.grad's recorded hashes.
+vgpu_unit_test(test_sm89_card_data)
+target_include_directories(test_sm89_card_data PRIVATE nvidia/src)
+target_compile_definitions(test_sm89_card_data PRIVATE VGPU_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # tcgen05.mma reading its operands whole from shared memory against the element reads, bit for bit.
 vgpu_unit_test(test_tcgen05_fast)
 # tcgen05.mma through the tile kernels for the forms the whole-operand route leaves to the row loop (f16 D, layouts F, B, G, A in Tensor Memory, sparse A,
@@ -3456,6 +3462,16 @@ if(TARGET vgpucublas)
     SKIP_REGULAR_EXPRESSION "^SKIP:"
     TIMEOUT 600)
 
+  # The L4 and L40S profiles (sm_89) against what the two cards printed: cuBLAS tensor-core GEMMs with each card's own split-K table, and tex.grad
+  # (nvidia/tests/e2e/run_sm89_card_data.sh, nvidia/tests/data/card/sm89-{l4,l40s}/).
+  add_test(NAME e2e_sm89_card_data
+           COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_sm89_card_data.sh)
+  set_tests_properties(e2e_sm89_card_data PROPERTIES
+    DEPENDS "vgpucudart;vgpucublas"
+    ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}"
+    SKIP_REGULAR_EXPRESSION "^SKIP:"
+    TIMEOUT 900)
+
   # PyTorch's default FP32 convolution on an Ampere or newer card is TF32 (cuDNN's engines that note TENSOR_CORE come first, torch.backends.cudnn.allow_tf32);
   # a Turing card has none: the error class of cudnnConvolutionForward and of every backend-API engine, against a Tesla T4 and an A10G
   # (nvidia/tests/e2e/dnn_conv_tf32.cu, nvidia/tests/data/dnn_conv_tf32.<card>.txt).
@@ -4813,6 +4829,10 @@ if(Python3_Interpreter_FOUND)
   # The pinned vectors of the opt-in AMD matrix-core models (vectors.txt, paper_directed.txt) are what their generators write.
   add_test(NAME lint_mfma_vectors
            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/lint/check_mfma_vectors.py ${CMAKE_SOURCE_DIR})
+  # The accuracy-coverage matrix (docs/accuracy-coverage.md) and the replay set (tests/ci/card-replay.tsv) are what tools/accuracy/coverage_matrix.py writes,
+  # and every recorded card dump is listed in tools/accuracy/evidence.tsv with a test that reads it (seconds, no build, no GPU).
+  add_test(NAME lint_accuracy_coverage
+           COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/accuracy/coverage_matrix.py check)
   # The block-FMA and Xscope-style tools (#664, #730): their selftests, the family against the cards' recorded vectors, the AMD card-run analysis.
   add_test(NAME numerics_tools
            COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/numerics/check_numerics_tools.py ${CMAKE_SOURCE_DIR})
