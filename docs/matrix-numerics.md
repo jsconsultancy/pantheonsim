@@ -66,7 +66,7 @@ had the right chain on sm_90 and sm_100 already; the PTX interpreter had the seq
 | 8.6 (GA10x) | rtx3060, rtx3070, rtx3080ti, rtx3090, a10, a10g, a40, rtx-a5000, rtx-a6000 | `Ampere` | measured | RTX 3060, A10G, RTX 3080 Ti |
 | 8.9 (Ada) | l4, l40, l40s, rtx4080, rtx4090, rtx6000-ada | `Ampere` | measured | L4, L40S |
 | 9.0 (Hopper) | h100, h100-pcie, h100-nvl, h200, h200-nvl, gh200-480gb | `Hopper` | measured | H100 PCIe |
-| 10.0 (Blackwell) | b200, gb200 | `Hopper` by default (since 2026-11-16; before: `Sequential`) | inferred: data recorded by others on a B200, not run by us | Khattak-Mikaitis's 20,000 B200 vectors: 0 mismatches with `Hopper`, 8,020 with `Sequential`; MMA-Sim gives Blackwell the same numbers |
+| 10.0 (Blackwell) | b200, gb200 | `Hopper` by default (since 2026-11-16; before: `Sequential`) | **measured on b200** (a B200 of ours, RunPod, driver 595.112.07, nvcc 13.0.48, 2026-12-17: the Hopper rule, chunk 16 (tf32 8), grid 26, cut toward zero, 2,097,152 of 2,097,152 results for each of wmma f16 to f32, f16 to f16, bf16 to f32, tf32 to f32; `nvidia/tests/data/card/b200/fttn/fit.txt`); inferred on gb200 (not run) | before the run: Khattak-Mikaitis's 20,000 B200 vectors (0 mismatches with `Hopper`, 8,020 with `Sequential`) and MMA-Sim; now also the six corners (S1 f16 0x0001, S2 bf16 0x00000042, R3 0x00411fcc: the Hopper model's, not the published Ampere ones) |
 | 12.0 (Blackwell) | rtx5090, rtx-pro-4500, rtx-pro-6000, rtx-pro-6000-server, rtx-pro-6000-max-q | `Hopper` by default (since 2026-11-17; before: `Sequential`, with `Hopper` opt-in) | measured on rtx-pro-6000-server (RTX PRO 6000 Blackwell Server Edition) and rtx5090 (Vast, 2026-12-17: `Hopper` rule 8,388,608 of 8,388,608, corners the `Hopper` model's, probes the H100's lines); inferred on the other three | both probes print the H100's lines, FTTN width 16 and 191.875, the six corners and 8,388,608 of 8,388,608 dump results are the `Hopper` rule's; MMA-Sim gives RTX PRO 6000 Blackwell the same numbers |
 | 10.3, 10.7, 11.0, 12.1, 8.7 | b300, vr200, thor, gb10 | `Sequential` | unmeasured | no source covers them |
 | 7.0 (Volta) | v100 | `Volta` (f16 only: a Volta card has no bf16 or tf32 form; chunks of 4, grid 24) | measured (profile `nvidia/v100`, 2026-12-08) | block 4, no extra bit (`G` 24). A Tesla V100-SXM2-32GB (AWS p3dn.24xlarge, nvcc 12.3) reproduces 4,194,304 of 4,194,304 wmma f16 results (both accumulators) with `chunk=4,grid=24,trunc,rz`; the `Ampere` rule (chunk 8, grid 25) reproduces 4,193,628 and the `Hopper` rule 4,193,134. The profile `nvidia/v100` (new 2026-12-08, `verified: false`: only the sum was run) carries it as `TensorSum::Volta` (`kVoltaSumRule`, the rule `numerics.tensor_sum_m8n8k4: volta` already used); the engines' general form runs it, and the C++ form has not yet been run against the card's dump (no CUDA 13 build of sm_70, and the 4 M results are not in the repository: `tools/fttn/tc_dump_check.cpp <dir> volta` does it where the dump is), only the Python fit that produced the table. cuBLAS on a V100 is **not** measured, so the library shims keep the host sum. **The t4 and rtx2080ti profiles' `Ampere` rule is not the V100's** (they are Turing, whose own card, a T4, was run, so this is a difference between generations, not a fault in either): their `Ampere` wmma f16 rule is not the V100's (3 of 56 `simd_lane_forms` lines differ from `simd_lane_forms.t4.txt`: `wmma_f16_f32acc random`, `wmma_f16_f16acc random`, `wmma_f16_f16acc edges`; vectors in `nvidia/tests/data/card/v100/dump/fit-ampere.txt`) |
@@ -81,7 +81,7 @@ is `inferred`; a profile whose capability no card of ours has run is `unknown` a
 | Class of `numerics.tensor_sum` in the profile | Profiles |
 |---|---|
 | `measured` | **rtx-a6000, rtx3090, rtx3070, rtx4090, rtx4080, rtx5090** (2026-12-17: `ampere` on the first five, `hopper` on the RTX 5090), **rtx2080ti** (`ampere`, f16 only; its tf32 chunk is `inferred`), rtx3060, a10g, t4 (its tf32 chunk is `inferred`: no tf32 form on Turing), l4, l40s, a100-sxm4-40gb, rtx3080ti, h100-pcie, **rtx-pro-6000-server** (`hopper`, 2026-11-17), **v100** (`volta`, 2026-12-08; its tf32 chunk and `m8n8k4` are `inferred`) |
-| `inferred` | a100, a100-80gb-pcie, a30; a10, a40, rtx-a5000; l40, rtx6000-ada; h100 (the default profile), h100-nvl, h200, h200-nvl, gh200-480gb; **b200, gb200** (`hopper`, from the B200 vectors recorded by Khattak and Mikaitis, 2026-11-16: not a card run of ours, and not run on a GB200); **rtx-pro-4500, rtx-pro-6000, rtx-pro-6000-max-q** (`hopper`, 2026-11-17: from the RTX PRO 6000 Blackwell Server Edition that was run; the same compute capability, other models) |
+| `inferred` | a100, a100-80gb-pcie, a30; a10, a40, rtx-a5000; l40, rtx6000-ada; h100 (the default profile), h100-nvl, h200, h200-nvl, gh200-480gb; **gb200** (`hopper`, from the B200 vectors recorded by Khattak and Mikaitis, 2026-11-16 and the B200 of ours, 2026-12-17: not run on a GB200); **rtx-pro-4500, rtx-pro-6000, rtx-pro-6000-max-q** (`hopper`, 2026-11-17: from the RTX PRO 6000 Blackwell Server Edition that was run; the same compute capability, other models) |
 | `unknown` | b300, vr200, thor, gb10 (nothing published, no card, no recorded data) |
 
 Everywhere: the f64 form (DMMA) is a chain of IEEE double fused multiply-adds in the order of K, which is what FTTN's fp64
@@ -132,6 +132,20 @@ m16n8k8 in f16, bf16 and tf32 on random registers) and FTTN's block test agree.
 File hashes of every card output are in `docs/numerics/fttn/cards-probe-sha256.txt`; FTTN's rows per card and cubin are in
 `docs/numerics/fttn/cards-fttn.txt`. The mutants the unit tests were held to (21, all killed once two tests were added) are in
 `docs/numerics/fttn/mutants.txt`.
+
+### B200 (sm_100), 2026-12-17: measured, implemented, inferred, unknown
+
+A B200 of ours (RunPod secure pod, driver 595.112.07, nvcc 13.0.48, cuBLAS 13.0 of the toolkit); data in `nvidia/tests/data/card/b200/` and `nvidia/tests/data/tcpapers/fp8-card/b200.*`.
+
+| Item | Measured | In the simulator | Not known |
+|---|---|---|---|
+| tensor-core sum (wmma, mma.sync, HMMA) | Hopper rule on all four wmma forms, 2,097,152 of 2,097,152 each; every other chunk and grid below 100 percent (best 2,096,9xx) | `nvidia/b200`: `tensor_sum: hopper`, now class `measured` (it was `inferred`); `verified: true` since the same card's limits and CUDA attributes were read (nvidia/tests/data/card/b200/session/) | tcgen05.mma (still `inferred`, no vectors), GB200 |
+| subnormal corners | S1 0x0001, S2 0x00000042, R3 0x00411fcc: the Hopper model's | unchanged | |
+| FP8 `mma.sync` m16n8k32 | `via_f16` reproduces e4m3 and e5m2 f32 5,000 of 5,000 and the finite f16 vectors 2,720 of 2,720 and 1,164 of 1,164, as on the H100; the paper's `b200` model (3,507 and 3,709 of 5,000), `b200_late` (4,345, 4,435), `h100` (458, 657) and `ada` (459, 659) fit at most 4,435 | `numerics.tensor_sum_fp8: via_f16` (already the value), class `measured`; held by `e2e_fp8_b200_card` (f32 files bit for bit) | the f16-accumulator NaN cases are reported, not enforced |
+| int8 m16n8k32 `.satfinite` | hash 78eaef8c79913f66 = the H100's (one clamp after the whole K); the other 122 of 123 `mma_forms` hashes match the RTX 3060 | `numerics.tensor_int_sat_blocks: once` on `nvidia/b200`, held by `e2e_mma_forms` and the cross-architecture groups | int4 m16n8k64 (by analogy), sparse forms |
+| cuBLASLt FP8 outer-vector (row-wise) scales | refused (heuristic status 15) in all 576 sweep cells; the tensor-wise control accepted in all 576 | `numerics.cublaslt_outer_vector_refused: true` on `nvidia/b200` (the H100 refuses by alignment instead: `cublaslt_outer_vector_align`); replayed by `e2e_lt_h100_rules_other` | other types, E5M2, block scale modes, cuBLAS 13.3 |
+| cuBLAS split-K | 48 cases (all ok) and 240 cases: 221 ok, 19 odd | nothing | the 19 odd cases (`docs/followups-h100-native-checks.md`, "B200: unexplained") |
+| cuDNN FP8 attention | no candidate formula above 177 of 256 bytes; the closed form for the sink case 256 of 256 | nothing | the formula (documented test FAIL as on the H100) |
 
 ### The corners in the subnormal range
 
@@ -205,8 +219,8 @@ none carries a class for its matrix arithmetic. The cards' own words are in `amd
 | Target | Profiles | f16 / bf16 MFMA, WMMA | f32 MFMA | f64 MFMA | Status |
 |---|---|---|---|---|---|
 | gfx90a (CDNA2) | mi250x | default: the K products and C summed in double, in order, rounded once. Opt-in `VGPU_MFMA_CDNA2=fttn`, or `VGPU_MFMA_MODEL=khattak`: see below | double sum of the instruction's K, rounded once | fused multiply-add chain | unmeasured; the two opt-in rules are from papers alone, and disagree |
-| gfx942 (CDNA3) | mi300x, mi325x | **16x16x16 f16: the CDNA3 model below, by default (measured)**; other shapes and bf16: double sum, rounded once. Opt-in `VGPU_MFMA_MODEL=khattak` (f16, bf16, xf32, fp8) | same | chain | **f16 16x16x16 measured on an MI300X: 3,316 of 3,316 recorded words**; the rest unmeasured (the model is from one paper) |
-| gfx950, gfx1250 | mi350x, mi455x | gfx950 **16x16x16 f16: the CDNA3 model, by default (measured)**; other forms: double sum, rounded once | same | chain | every binary16 shape measured on an MI350X (below): the CDNA3 model by default; bfloat16 and fp8 do not fit it there and stay the double sum; no published model for gfx950 |
+| gfx942 (CDNA3) | mi300x, mi325x | **every binary16 shape, every bfloat16 shape and both xf32 shapes: the CDNA3 model below, by default (measured)**; the other forms: double sum, rounded once. Opt-in `VGPU_MFMA_MODEL=khattak` (f16, bf16, xf32, fp8) | same | chain | **f16 16x16x16 measured on an MI300X: 3,316 of 3,316 recorded words**; the rest unmeasured (the model is from one paper) |
+| gfx950, gfx1250 | mi350x, mi455x | gfx950 **16x16x16 f16: the CDNA3 model, by default (measured)**; other forms: double sum, rounded once | same | chain | every binary16 and bfloat16 shape measured on an MI350X (below): the CDNA3 model by default; OCP fp8 and bf8 do not fit it there and stay the double sum (a partial fit below); no published model for gfx950 |
 | gfx1100, gfx1201 (RDNA3, RDNA4) | rx7900xtx, rx9070xt | WMMA: double sum, rounded once | - | - | unmeasured |
 
 The published bit-level models (MMA-Sim; Khattak, Mikaitis and Graziani) give CDNA1, CDNA2 and CDNA3 three different sums, none of
@@ -232,16 +246,69 @@ either, and a paper-only model does not become a default here.
 **The other binary16 shapes, MI350X, second session (2026-12-17, `tools/fttn/amd_mfma_probe.cpp`, one build per form, ROCm 7.2.4, vectors `amd/tests/data/card/matrix-forms`, words `amd/tests/data/card/mi350x/matrix/forms`).**
 - binary16: 4x4x4 (16 blocks), 16x16x4, 32x32x4, 16x16x16, 32x32x8, 16x16x32 and 32x32x16: the CDNA3 model gives the card's word on **720 of 720** inputs of each
   (random, subnormal, cancelling, zero, infinity and NaN classes; a NaN word is any NaN), CDNA1 gives 365-545 and CDNA2 301-476. Every gfx950 binary16 shape (k = 4, 8, 16, 32) now sums as the model by default; gfx942's other shapes stay unmeasured.
-- bfloat16 (16x16x16, 32x32x8, 4x4x4, 16x16x4, 32x32x4 `_1k`, and 16x16x32, 32x32x16): the CDNA3 model gives 690-708 of 720, CDNA1 and CDNA2 far fewer. The misses are two kinds only: a result the card gives as +0 where the model has -0 (bfloat16 subnormal products that sum below the binary32 range; 3-5 a form), and products that overflow the exponent range, where the card gives -infinity or a NaN and the model +infinity (6-20 a form). Not 100 percent, so no rule is claimed and bfloat16 keeps the double sum.
+- bfloat16 (16x16x16, 32x32x8, 4x4x4, 16x16x4, 32x32x4 `_1k`, and 16x16x32, 32x32x16): the CDNA3 model gives 690-708 of 720, CDNA1 and CDNA2 far fewer. The misses are two kinds only: a result the card gives as +0 where the model has -0 (bfloat16 subnormal products that sum below the binary32 range; 3-5 a form), and products that overflow the exponent range, where the card gives -infinity or a NaN and the model +infinity (6-20 a form). (Superseded: see the follow-up session below, bfloat16 reproduces 720 of 720 with the row-level overflow rule.)
 - fp8 and bf8 (16x16x32, 32x32x16 on gfx950, OCP encodings): neither the FNUZ-coded CDNA3 model nor the same model with OCP decoding fits (332-420 of 720); unchanged. xf32 does not exist on gfx950.
 
 **MI300X, same session (`amd/tests/data/card/mi300x/matrix/forms`, same vectors).**
 - binary16 4x4x4, 16x16x4, 32x32x4, 16x16x16, 32x32x8: the CDNA3 model, 720 of 720 each, and the card's words are identical to the MI350X's on the same inputs. The model is now the default for these on gfx942 (as on gfx950).
 - fp8 and bf8 (FNUZ codes; 16x16x32, 32x32x16, same format on both operands): the CDNA3 model, 720 of 720 each (CDNA1 and CDNA2: 230-509). Default on gfx942 (the mixed fp8 x bf8 forms were not run and keep the double sum). gfx950's fp8 is OCP-coded and not the same model (332-420 of 720).
-- bfloat16 and xf32 (gfx942): 696-708 and 703 of 720 by the model as published. Two differences explain every miss of the K <= 8 forms: the card's infinity on a product of 2^128 or more has the sign of that product (the published MATLAB takes the sign of the largest product), and a sum that underflows to zero is +0 (the model gives -0). With both, bfloat16 4x4x4, 16x16x4, 32x32x4 and 32x32x8 and xf32 32x32x4 reproduce 720 of 720; the K = 16 and K = 32 forms (two or more blocks) still miss 8-20 vectors, all with an overflowing product, where the card gives a NaN or an infinity in a pattern that did not follow the visible inputs. No rule is claimed and bfloat16 and xf32 keep the double sum.
+- bfloat16 and xf32 (gfx942): 696-708 and 703 of 720 by the model as published. Two differences explain every miss of the K <= 8 forms: the card's infinity on a product of 2^128 or more has the sign of that product (the published MATLAB takes the sign of the largest product), and a sum that underflows to zero is +0 (the model gives -0). With both, bfloat16 4x4x4, 16x16x4, 32x32x4 and 32x32x8 and xf32 32x32x4 reproduce 720 of 720; the K = 16 and K = 32 forms missed 8-20 vectors, all with an overflowing product: the follow-up session below found the rule (the overflow is decided over the whole row), and bfloat16 and xf32 are now defaults.
 - binary32 (v_mfma_f32_32x32x2_f32): one fused multiply-add after another in order of k, each rounded to binary32, 660 of 660 finite inputs (the double sum rounded once: 512). Default on gfx942 for the K = 2 and K = 4 forms (VGPU_MFMA_MODEL=double gives the old sum back).
 
-Not known: bfloat16 (as above), xf32, f64 and the OCP fp8 forms of gfx950; f32 on gfx950; the binary16 shapes of gfx942 beyond those listed; gfx950's behaviour on
+### Follow-up session (2026-12-17, a second RunPod MI350X; the MI300X items wait for stock)
+
+Probes in `tools/amd-session` (kit: `probe.cpp`, `probe64.cpp`, `smfmac.cpp`, `scalar.cpp`, `gen_all.py`, `run.sh`; fits: `fit/*.py`), ROCm 7.2.4, one wave, results below
+on an MI350X (gfx950); an MI300X was not in stock for this run (see the SUMMARY of the session for what is still unmeasured).
+
+- **bfloat16: the CDNA3 model with two rules reproduces 720 of 720 on every shape, on both cards.** The earlier misses were the two rules the MI300X note above names
+  plus a third that the K >= 16 forms showed: the infinity or NaN of an overflowing product is decided **over the whole row**, not per block of the model (a product of
+  2^128 or more is an infinity of its own sign; products of both signs are the NaN `0xffc00000`; the published MATLAB takes the sign of the largest product and settles
+  per block). With these (`khattak::dot`: row-level overflow for CDNA3, and a result of zero is +0): MI300X (existing words) 4x4x4, 16x16x4, 32x32x4, 16x16x16, 32x32x8, 720 of 720
+  each, xf32 16x16x8 and 32x32x4 720 of 720 each; MI350X (existing words) the same bfloat16 shapes and 16x16x32, 32x32x16, 720 of 720 each, plus 4 x 720 new targeted
+  vectors (one product at +-2^127 to 2^129, several that overflow only in the accumulation, infinities, NaN payloads, signalling NaNs, C at the limits): 720 of 720. Every
+  NaN word of the card is `0xffc00000`. Default now on gfx942 (bfloat16, xf32) and gfx950 (bfloat16), `VGPU_MFMA_MODEL=double` the escape hatch. Tests: `test_amd_cdna3_card_matrix`.
+- **binary32, K = 1 forms (4x4x1_16b, 16x16x1_4b, 32x32x1_2b): one fused multiply-add**, 720 of 720 each on the MI350X (the product rounded first: 522, 521, 548 of 720). Default on gfx950
+  for k = 1; gfx942 not measured for these forms. The f32 K = 2 / 4 forms of gfx950 were not run.
+- **binary64**: `v_mfma_f64_16x16x4_f64` and `v_mfma_f64_4x4x4_4b_f64` are a fused multiply-add chain in order of k starting from C on the MI350X: all 153,856 + 30,464
+  outputs (random and with infinity / NaN inputs, NaN as "a NaN") of the first and 38,400 + 7,680 of the second (the other orders: 103,909; exact single rounding: 112,378).
+  The layout of `4x4x4_4b` differs from the guide's: D[b,i,j] is in lane `j + 4b + 16i`, not `j + 4i + 16b` (A: lane `i + 4b + 16k`, B: lane `j + 4b + 16k`, as the guide);
+  gfx950 takes the measured layout (`khattak::f64_4x4x4_4b_gfx950_d_position`, test `the_mi350x_f64_4x4x4_4b_output_layout_is_lane_j_plus_4b_plus_16i`). The 16x16x4 layout is the
+  simulator's (checked: row 4r + lane/16). gfx942 not measured.
+- **OCP fp8 / bf8 on gfx950 (16x16x32, 32x32x16, and the mixed fp8 x bf8 forms): a partial fit, not a default.** The structure the directed vectors (one to three products
+  at chosen positions, a C at a chosen gap) show: the 32 (16) products are **groups of 8 consecutive k** (one lane's values); each group is aligned to the largest *sum of operand
+  exponents* in the group and every product is cut toward zero 13 bits below it (a grid of 2^(emax - 13)); the group sums are added exactly; C is cut toward minus infinity to the grid
+  2^(E - 24), E the largest group exponent (or C's); the result is rounded to nearest even. That reproduces 800 of 800 (e4m3, K 32), 794 of 800 (e5m2), 799 of 800 (e4m3, K 16)
+  directed vectors, and 555 of 618, 641 of 728, 713 of 726, 557 of 635, 578 of 639, 725 of 739 of the dense random ones (e4m3 K 32, e5m2, e4m3 K 16, fp8 x bf8, bf8 x fp8, e5m2 K 16):
+  the dense vectors differ by 1 to 4 units in the last place, so the way the groups and C combine is not fixed yet. No claim; `fit/fp8_950.py`. The FNUZ model of the MI300X is
+  unchanged and the OCP forms keep the double sum.
+- **smfmac (sparse), `v_smfmac_f32_16x16x32_f16` and `32x32x16_f16` on the MI350X: the guide's rule is the card's**, every vector (24 and 16 vectors of full waves, valid and invalid index words,
+  each CBSZ 0-3 x ABID 0-3 for the first form, ABID 0-3 for the second): the compressed value j of lane L lands on k = 8 * (L / rows) + 4 * (j / 2) + (index bits 2j+1..2j), the index word
+  being the lane's own, **byte ABID when CBSZ is zero and byte 0 otherwise** (the simulator's `(cbsz == 0 ? abid : 0) % sets`); duplicates add. The comparison table's U6
+  (rocjitsu disagreeing with ours) is therefore rocjitsu's error on this form (`fit/smfmac_check.py`; the word-for-word replay is in tools/amd-session, not in the tree). The i8, bf16 and fp8 sparse forms, and gfx942, are unmeasured.
+- **Scalar facts (gfx950):** `v_cvt_rpi_i32_f32` of a NaN is `0x7fffffff` (positive) or `0x80000000` (negative), not 0 (14 NaNs; the 2,008 other inputs are floor(x + 0.5)); `v_cvt_pk_fp8_f32` /
+  `bf8_f32` (48,011 inputs each): the overflow test is on the rounded value (448 < x < 464 is `0x7e`, 57344 < x < 61440 is `0x7b`) and a NaN is `0xff` / `0xfe`; both are in `amd/src/card_scalar.hpp`
+  with replay files and are the simulator's on gfx950. `v_sqrt_f64` is not correctly rounded (4,015 of 4,017 positive finite inputs differ; relative error up to 2^-25.3; no rule fitted).
+  `v_dot2_f32_f16` / `v_dot2c_f32_f16`: **denormal binary16 inputs are not flushed** (1,300 of 1,429 exactly representable results with a denormal input agree with no flush, 86 with a flush)
+  but the sum is not an exact-then-rounded one either (an addend 2^-24 below a result of 65504 * 2^-24 is dropped: truncation in the alignment), so no rule and no change. `s_max_*` SCC: the first
+  attempt (one wave, lane-0 operands for the whole wave: a probe bug) shows nothing; unmeasured.
+
+### MI300X, third session (2026-12-17, RunPod, `tools/amd-session`; words in `amd/tests/data/card/mi300x/`)
+
+An MI300X (gfx942, ROCm 7.2) was in stock after the MI350X work; the same probes ran on it. Every one of these is held to the recorded words by `test_amd_cdna3_card_matrix`.
+- **bfloat16 and xf32: the CDNA3 model with the two card rules reproduces 720 of 720** on the targeted overflow / NaN vectors (K = 16 and K = 8; the repository's C++ model ran on the pod itself) and on both xf32 shapes. Already the default on gfx942.
+- **binary32 K = 1 forms (4x4x1_16b, 16x16x1_4b, 32x32x1_2b): one fused multiply-add, 720 of 720 each** (product rounded first: 522, 521, 548). Now the default on gfx942 as on gfx950 (`f32_chain_for`).
+- **binary64**: `v_mfma_f64_16x16x4_f64` and `v_mfma_f64_4x4x4_4b_f64` are a fused multiply-add chain in order of k from C, 100% of 153,856 + 30,464 and 38,400 + 7,680 outputs (the other orders 65-73%): the simulator's chain.
+  **The 4x4x4_4b D layout is gfx950's (lane j + 4b + 16i), not the guide's, on the MI300X too** (the lanes are identical to the MI350X's): gfx942 now takes it.
+- **Mixed fp8 x bf8 forms (fp8_bf8 and bf8_fp8 16x16x32, bf8_bf8 32x32x16): the FNUZ CDNA3 model, 880 of 880 each.** Default on gfx942 (the same-format forms were already).
+- **`v_cvt_pk_fp8_f32` / `bf8_f32` (FNUZ, 48,011 inputs each): 100% with the overflow test on the ROUNDED value** (240 < x < 248 gives 0x7f, 248 ties to 256 and overflows to the NaN 0x80; bf8 likewise at 61440), where the simulator tested the unrounded
+  value (241 gave the NaN). A NaN and an infinity are 0x80, zero has no negative form. Now gfx942's (`card::f32_to_fnuz8`). The fp8 input values 241-247 therefore convert to the largest value; the simulator's old reading of "past 240" was wrong.
+- **`v_cvt_rpi_i32_f32`: a NaN is the saturated value of its sign (0x7fffffff / 0x80000000) on gfx942 too** (14 NaNs; 2,008 other inputs floor(x + 0.5)); now both cards.
+- **smfmac f16 (16x16x32, all 16 CBSZ x ABID pairs; 32x32x16, ABID 0-3): the guide's rule is the card's**, 16 of 16 and 4 of 4 configurations (the i8, bf16 and fp8 sparse forms are unmeasured). No replay in the tree (it needs a kernel object); no change.
+- **`v_dot2_f32_f16` / `dot2c`: as on gfx950, no rule fitted** (4,593 of 6,084 results agree with the unflushed exact sum; flushing the denormals fits 1,600): the simulator's flush is unchanged and unverified. `v_sqrt_f64` is not correctly rounded here either (4,015 of 4,017), no rule.
+- `s_max_*` / `s_min_*` SCC on gfx942 (one wave a case, 8 ties): "first source kept" on every non-tie and **0 on a tie** for max and min alike, the words of gfx950: gfx942 now sets SCC = S0 > S1 (the guide says >=); the scalar and the tier handler follow. The test `scalar_bit_fields_shifts_and_comparisons_give_what_the_isa_says` holds it.
+- Nothing here is enabled for gfx942 that the MI300X did not reproduce at 100%; where a rule fits gfx950 alone it stays gfx950's (the OCP fp8 forms, the OCP conversions).
+
+Not known: the OCP fp8 forms of gfx950 (a partial fit above); the sparse forms but f16 on gfx942; gfx950's behaviour on
 inputs the probe does not reach (one element row and column, K = 16); the probe's NaN and infinity cases; MI325X (the same architecture as the MI300X, not run).
 
 ### The opt-in MI250X rule and what the two papers say
@@ -428,7 +495,7 @@ class `measured` and the run as its evidence, and into the other profiles of its
 
 | Card | Why |
 |---|---|
-| B200 (sm_100) | no run of ours; the Hopper rule is in force on b200 and gb200 as `inferred` from others' recorded vectors, until a card of ours says `measured` (tcgen05 and the GB200 itself are unmeasured) |
+| B200 (sm_100) | ran 2026-12-17 (b200 is `measured`: tensor sum, FP8 `mma.sync` via f16, int8 `.satfinite` once). Still wanted: tcgen05.mma (no data), the GB200 itself (`inferred`), the cuBLAS split-K and `cublas` pins (19 of 240 split-K survey cases are odd and unexplained), cuBLAS 13.3 (the run used the toolkit's 13.0), the cuDNN FP8 attention formula (best 177 of 256 bytes), cuSPARSELt (36 attribute failures, status 3) |
 | any Ada, Hopper or datacenter Blackwell card | an FP8 `mma.sync` run: `khattak_fp8_vectors` on the card makes the `ada` and `via_f16` rules `measured` (and says whether a driver's own `ptxas` lowers it as ours does) |
 | H100 | FP8 `wgmma` with a nonzero accumulator or an f16 accumulator (the rule is implemented from zero-accumulator vectors), and f16, bf16, tf32 `wgmma`: no recorded data |
 | V100 (sm_70) | run 2026-12-07 (card table above); the profile `nvidia/v100` has the card's wmma f16 rule since 2026-12-08 (the t4 and rtx2080ti profiles' `Ampere` rule disagrees with it on 676 of 4,194,304 dump results, as expected of another generation). What is open: FTTN's block-width cell (1 on the card, 4 in the paper), the card's limits and memory (not read), cuBLAS and `mma.m8n8k4` on the card, and the simulator's own C++ run against the dump |

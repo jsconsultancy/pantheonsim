@@ -44,8 +44,8 @@ under `nvidia/tests/data/card/h100/probes/` (232 KB, large ones gzipped; `steps.
 
 | Item | Measured on the H100 | Status |
 |---|---|---|
-| (1) row-wise (outer-vector) scales, `lt_rowwise_sweep.txt` | 576 rows (324 cells, 240 of the rows repeated): the tensor-wise control is accepted in **all 576**; the outer-vector matmul is accepted in 240 and refused (`AlgoGetHeuristic` returns 15, no algorithm found) in 336. The refusal is **exactly** `m % 8 != 0 or lda % 16 != 0` (0 violations of that rule in 576 rows; m in 4, 8, 12, 16, 32, 64, lda in 8 to 48 bytes, k in 8, 16, 32, n in 3 to 32 do not matter otherwise). So **both** an 8-byte leading dimension and m = 4 (or 12) refuse: the earlier "8-byte leading dimension" and "outer-vector mode" explanations were each half right | **settled** for the H100; the rule is not in the simulator (it accepts these) and is **not implemented**: the matching profile key was not built here (no build on this machine) and the sm_120 card refused at a different call, so one rule would not serve both |
-| (2) block-scaled n = 3 | status **0** (accepted) for the 128-element modes at n = 3; the simulator answers INVALID_VALUE (`m % 4 \|\| n % 4`, `cublaslt_api.cpp`). The sanity line is printed by `lt_blockscaled_paths` and kept in `session-lt_blockscaled_paths.txt.gz` | **settled**: the card disagrees; the test already only prints a note on cc 9; the simulator rule is left as is (the data say only n = 3, not which sizes the card refuses) |
+| (1) row-wise (outer-vector) scales, `lt_rowwise_sweep.txt` | 576 rows (324 cells, 240 of the rows repeated): the tensor-wise control is accepted in **all 576**; the outer-vector matmul is accepted in 240 and refused (`AlgoGetHeuristic` returns 15, no algorithm found) in 336. The refusal is **exactly** `m % 8 != 0 or lda % 16 != 0` (0 violations of that rule in 576 rows; m in 4, 8, 12, 16, 32, 64, lda in 8 to 48 bytes, k in 8, 16, 32, n in 3 to 32 do not matter otherwise). So **both** an 8-byte leading dimension and m = 4 (or 12) refuse: the earlier "8-byte leading dimension" and "outer-vector mode" explanations were each half right | **settled** for the H100 and **implemented** (see "Implemented from the 2026-12-17 data"): `numerics.cublaslt_outer_vector_align`, named by `nvidia/h100` only; sm_120 refused at a different call, so the rule is profile-keyed |
+| (2) block-scaled n = 3 | status **0** (accepted) for the 128-element modes at n = 3; the simulator answers INVALID_VALUE (`m % 4 \|\| n % 4`, `cublaslt_api.cpp`). The sanity line is printed by `lt_blockscaled_paths` and kept in `session-lt_blockscaled_paths.txt.gz` | **settled** for n = 3 and **implemented** for the N half only (`numerics.cublaslt_hopper_scale_n_any`, `nvidia/h100` only); which other n, and whether M is checked at all, are **unknown** |
 | (3) raw SDPA backward with a sink | `cudnnBackendExecute returned 2000 (CUDNN_STATUS_BAD_PARAM), cudaDeviceSynchronize no error` (the unified-engine and composite sink backward checks pass; only the raw backend descriptor path fails) | **settled** as a status; the cause inside cuDNN is **unknown** |
 | (4) `lowprec-lt` abort | SIGABRT inside `cublasLtMatmul` (probe line 310) from `libcublasLt.so.13` (the cu13.3 wheel), in a `pthread_once` initializer, at `scalemix/outer_b128_e4m3` (outer-vector scale on A, 128x128 block scale on B, E4M3); no message. The probe is not at fault: it is a library abort on an unsupported mixed-scale descriptor. `gdb-lowprec-lt.txt.gz` | **settled** (library abort; not a simulator behaviour to model) |
 | (4) `lowprec-sparselt` segfault | SIGSEGV inside `cusparseLtMatmul` at `alphabeta/e4m3_f16_alphavec` (probe line 185), one frame under the call. The probe passes a **device** vector as alpha; the library on this card does not take it (the alpha-vector attribute is one of the 25 `sparselt_paths` failures). The probe now skips the call when the attribute was refused (not run: no card left to test the guard) | **settled** as the call site; whether the segfault needs the refused attribute is **inferred** |
@@ -53,6 +53,53 @@ under `nvidia/tests/data/card/h100/probes/` (232 KB, large ones gzipped; `steps.
 | (5) FP8 attention sweep | see the next section | formula **not** exact |
 
 The `lt_paths` failure that remains on the H100 is a different line: `cublasLtMatmul` with an **FP8 output** (D scale and amax, `d8`, m 4 n 6 k 8, no algorithm passed) returns 15. The sweep did not cover FP8 outputs, so the cause (m = 4, a 4-byte ldd, or the null algorithm) is **unknown**.
+
+## Implemented from the 2026-12-17 data (branch h100-rules-2026-12; measured vs implemented vs unknown)
+
+Written without a build or a test run on this machine (`g++ -fsyntax-only` and `python3 -I` only); **CI is the first run of everything below**.
+
+| Item | Measured (file) | Implemented | Unknown / not done |
+|---|---|---|---|
+| FP8 outer-vector (row-wise) scales | `probes/lt_rowwise_sweep.txt`: 576 rows, tensor-wise control accepted in all, outer-vector refused (status 15) iff `m % 8 != 0 or lda % 16 != 0`, 0 violations (m 4..64, n 3..32, k 8..32, ld 8..48, E4M3 x E4M3 into BF16) | profile key `numerics.cublaslt_outer_vector_align` (true only on `nvidia/h100`): `narrow_kernel_check` answers NOT_SUPPORTED when A and B both use scale mode 3, both are E4M3, D is BF16, and `m % 8` or an operand's `ld % 16`. Held by `e2e_lt_h100_rules` (replays all 576 rows on h100 and the same rows on b200 as accepted: `e2e_lt_h100_rules_other`), `lt_paths` (m 4 refused, then the numbers at m 8, ld 16) and a unit test that only h100 names the key | The sweep kept `lda == ldb`, so which operand the rule applies to is **unknown** (refusing on either is inferred); FP8 or other D types, E5M2, B transposed, mixed scalar and outer-vector modes, batches: **not measured**, not refused. h100-pcie, h100-nvl, H200 keep accepting every shape |
+| Block-scaled n = 3 | `probes/session-lt_blockscaled_paths.txt.gz` line 4: VEC128_32F (A) + BLK128x128_32F (B), m 8, n 3, k 256, status 0 | profile key `numerics.cublaslt_hopper_scale_n_any` (true only on `nvidia/h100`): `n % 4` no longer refuses on that profile; `m % 4` still does | **One point.** Which other n are accepted (1, 2, 5, 6, 7, ...), and whether the card checks M, were never swept: not guessed. The probe `lt_blockscaled_paths` keeps its note on a real cc 9 card |
+| FP8 attention P quantisation | `fp8attn_sweep.txt.gz`: unnormalised-P formula 99.79% of 17,408 bytes, documented 73.7% | **nothing**: not exact, so it is not a default, and cuDNN FP8 attention is not selectable per profile in the code, so no key was added | the 36 differing bytes (a small error in the card's exp argument, see above) |
+| Raw SDPA backward with a sink | status 2000 (BAD_PARAM) from the raw backend path only | **nothing** | the cause inside cuDNN; the existing code has no switch that expresses a raw-path-only refusal |
+| `lt_paths` FP8-output matmul, m 4 n 6 k 8, status 15 | one line | **nothing** | m = 4 breaks the row-wise rule above, but this call has an FP8 D and tensor-wise scales, and the sweep had neither: the cause (m, a 4-byte ldd, the null algorithm, the FP8 D) is **unknown**; do not read the rule above as explaining it |
+
+Digests: no recorded digest is expected to change (no workload under `tests/` or `nvidia/tests/pytorch` uses outer-vector FP8 scales or the 128-element modes on `nvidia/h100`; `torch._scaled_mm` in `ops.py` is tensor-wise). The profile hash used by the memo cache does change for `nvidia/h100` only.
+
+## FP8 attention: the 36 bytes are the tensor core's sum, and the B200 (2026-12-18, offline)
+
+**H100, measured fit, 100%.** Take the unnormalized-P form above and compute **both GEMMs with the H100's FP8 tensor-core sum** instead of an exact one: `S = Q.K` and `O = P.V`
+each as one chain of 32-product blocks, every product aligned to the block's largest exponent, 13 fraction bits kept and the rest cut toward zero (the `h100` model of
+`tools/tcpapers/khattak_fp8_model.py`, which is the simulator's own `tensor_sum_wgmma_fp8` rule: chunk 32, out_bits 13). That reproduces **17,408 of 17,408 bytes, all 49 dumps**
+(13 fixed + 36 sweep). Exact sums: 17,372. S alone: 17,394; O alone: 17,378; blocks of 16: 17,400; the B200's 25-bit rule: 17,372. The 36 bytes are therefore not an exp
+error: S carries a relative error of about 2^-13 (1.2e-4), which is exactly why they sat within about 1e-4 of an E4M3 rounding boundary. The earlier "exp argument error" reading is replaced.
+Held by `tcpapers_fp8_attention_fit` (`model_tc`, pinned to every byte).
+Limits: the 13 + 36 dumps have D and Skv up to 64 (two chunks of 32 at most); the wgmma rule is itself **inferred** for the H100 (other people's vectors, zero accumulator), but the fit
+now also tests it through a different path. cuDNN's real instruction (wgmma vs mma.sync via f16) is not named by the data: only the 13-bit, 32-product rule fits.
+**Simulator not changed** (not built here): `cudnn_backend.cpp` computes S with the host GEMM and the second GEMM through `hostgemm::gemm<double>` (exact sums), so a change has to route
+both through the profile's `tensor_sum_wgmma_fp8_*` rule, keyed to profiles that name it, with the FP8 attention sweep as a CI test; the digests of every profile that does not name the key stay unchanged.
+That change needs a build and CI to learn the digests; no digest was guessed.
+
+**B200, same structure.** Its 13 fixed dumps are in `nvidia/tests/data/card/b200/native/dnn-fp8-attention-probe.log.gz` (printed O8 bytes; Q, K, V are the probe's own pattern). The unnormalized-P form with an
+exact sum reproduces **12 of the 13 configurations byte for byte (3,129 of 3,328)**; the "best 177 of 256" of `no_quant_P` came from the normalized variants and is superseded. The 13th, `scale_S_100`, gives
+57 of 256 (the H100's same dump fits exactly): every byte is within one E4M3 code, not a flush or a factor. Tried and rejected for it: scale_S and descale_S combinations (best 123), round-toward-zero P (124 with a
+quantized-sum denominator), quantized-sum or fp16 denominators, f16 or f32 stages, the B200's 25-bit and the H100's 13-bit tensor sums (no change on the 12 exact ones). A non-power-of-two `scale_S` is the only
+different input, so the B200 applies it differently (P scaled in the exponent, or a scale rounded to a power of two with a correction); **unknown**, and one card run with `PROBE_SWEEP=1` on a B200
+(scale_S 3, 5, 10, 100, 448 against 2, 4, 128) would separate those. Pinned in the fit's `--check` (3,129 bytes, 12 of 13), not a simulator rule.
+
+## #733 unknowns, what the saved data allows (2026-12-18, offline)
+
+* **(a) `lt_paths` FP8-output matmul, m 4 n 6 k 8, status 15.** Cannot be derived. The only sweep with a status per cell (`lt_rowwise_sweep.txt`, 576 cells) has a BF16 D and outer-vector scales; the failing call has an FP8 D and
+  tensor-wise scales, and no saved row has that combination. Settling probe: the same 324-cell sweep (m 4..64, n 3..32, k 8..32, ld 8..48) with D = E4M3 and tensor-wise scales, one H100 and one B200, about 1 minute.
+* **(b) cuDNN sink backward, status 2000.** Cannot be derived: the log has the status and no text, and the unified-engine and composite sink backward pass on the same card. Probe: print `CUDNN_BACKEND_*` error text
+  (the check now does) and run the raw descriptor with and without the sink tensor's stride set, on an H100.
+* **(c) B200 split-K, 19 odd cases of 240.** The survey file records only the fitted layout (L, slices) and a verdict, not the products, so the verdict cannot be recomputed. What the layout shows: 14 of the 19 have K = 16384
+  (of 31 K = 16384 cases); 5 are one 16384-long slice with m*n >= 2^20 or m = 2048; the others have irregular slice lengths (2368, 1856, 928, 464, 448) or a 16-long slice at tf32 (256x256x4096, 128x64x2048); ok cases include
+  irregular lengths too (2752), so no rule on (type, m, n, K, transposes) separates odd from ok. No rule was written. Probe: rerun `tools/cublas_splitk` on the 19 shapes keeping the raw products (checksums) and refit L per
+  output tile rather than per product; two or three shapes first (64x128x16384 f16, 256x256x4096 tf32, 2048x512x16384 bf16).
+* **(d) B200 cuDNN FP8 attention.** Now **mostly derived**, see the section above: 12 of 13 configurations exact with the unnormalized-P form; one unknown (`scale_S` = 100).
 
 ## FP8 attention sweep and the P-quantisation fit, out of sample (2026-12-17)
 
@@ -163,3 +210,15 @@ this; **do not fit anything to the f16 NaN cases until the simulator's own resul
    `dnn_fp8_attention_probe` and the two `lowprec` probes with `--group` one at a time. This turns every "inferred" above into measured or wrong.
 2. No card: (the `s8` `.satfinite` clamp is gated, above) apply the 16-byte alignment rule to cc 9.0, then hold both to the files.
 3. After CI has run the two new tests: if `e2e_fp8_h100_card` passes, `numerics.tensor_sum_fp8: via_f16` on the h100 profile can be `measured` (profile files are another agent's, not touched here).
+
+## B200 (sm_100) card run, 2026-12-17
+
+Data: `nvidia/tests/data/card/b200/` (fit, corners, 123 `mma_forms` hashes, the cuBLASLt sweep, cuBLAS split-K surveys, probe outputs), `nvidia/tests/data/tcpapers/fp8-card/b200.*` (20,000 FP8 vectors). Implemented: the profile keys `numerics.cublaslt_outer_vector_refused` (every FP8 outer-vector matmul refused: all 576 sweep cells; the H100 alone refuses by alignment) and `numerics.tensor_int_sat_blocks: once`, class `measured` for the tensor sum and the FP8 sum. Written without a build here; CI is the first run.
+
+### B200: unexplained (no claim is made, nothing is implemented)
+
+- **cuBLAS split-K, 19 odd cases of 240** (`probes/splitk-survey2.txt.gz`: bf16 2, f16 to f16 3, f16 to f32 5, tf32 9). 221 of 240 and all 48 of the first survey are ok; slice lengths follow K (4096 for k = 8192, two slices). Why those 19 differ is unknown, so no cuBLAS pin was written for sm_100.
+- **cuDNN FP8 attention**: no candidate formula reproduces more than 177 of 256 bytes (best: `no_quant_P`); the closed form for the sink case is 256 of 256. The documented test FAILs and so does the frontend test, as on the H100.
+- **`lt_paths` FAIL 1 on the B200**: the `cublasLtMatmul` that returned 15 is the outer-vector call, now explained by the sweep (refused in all 576 cells). `lt_blockscaled_paths` FAIL 4 (MXFP8 D, NVFP4 D, FP8 with VEC128_32F / BLK128x128_32F, 128-element modes need M and N multiples of 4) and cuSPARSELt (36 failures, attribute calls return status 3, for example the GELU activation and algorithm attributes) are **not explained** and not modelled; these ran on cuBLAS 13.0 because the 13.3 wheel download timed out.
+- **tcgen05.mma**: no vectors; the Hopper model stays `inferred`.
+- Not run: the full torch install of the cross-architecture run, cuDNN graph probes beyond FP8 attention, split-K at the shapes of the issue.
